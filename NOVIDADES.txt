@@ -1,0 +1,4 @@
+1.0.0
+- App instalável (PWA), com uso offline.
+- Dados no IndexedDB, com mais espaço para capas.
+- Backup validado, lembrete mensal e cópia automática antes de conversões.

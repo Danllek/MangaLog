@@ -1,0 +1,70 @@
+let rasc={},BASE={},pend=null,cqa='col',cqo=null;
+const antesDe=v=>v.pausado==='Sim'&&!v.fim?'Pausado':st(v);
+const setas=(seq,v)=>{const i=seq.findIndex(x=>x.id===v.id),b=(x,t)=>`<button ${x?`data-a="vp" data-id="${x.id}"`:'disabled'}>${t}</button>`;return b(seq[i-1],'← Volume anterior')+b(seq[i+1],'Próximo volume →')};
+const titulo=v=>`${esc(obra(v.obra).nome)}, vol. ${esc(v.numero)}${v.titulo?': '+esc(v.titulo):''}${marca(v)?' ('+esc(marca(v))+')':''}`;
+const barraSalvar='<p id="err" class="d" role="alert"></p><div class="bar salvar"><button class="p" data-a="salvar">Salvar alterações</button><button data-a="desfazer">Desfazer</button></div>';
+const FLER=[['sit','Situação',['Não iniciado','Em andamento','Pausado','Concluído']],['lidas','Páginas lidas','number'],['inicio','Início','date'],['fim','Conclusão','date'],['nota','Avaliação',['','1','2','3','4','5']],['notas','Anotações','area']];
+function ficha(v){const o=obra(v.obra),d={...v,capa:rasc.capa??v.capa},outras=[o,...vols(v.obra)].filter(x=>x.capa&&x.id!==v.id);
+ return`<div class="bar"><button data-a="sair">Voltar</button>${setas(vols(v.obra),v)}${v.tenho!=='Não'?`<button data-a="lerp" data-id="${v.id}">Abrir na Leitura</button>`:''}</div><h2>${titulo(v)}</h2>
+ <div id="form"><div class="box" id="drop"><div id="pv">${selo({...v,capa:d.capa})}</div><div><label>Trocar capa (ou arraste a imagem até aqui)<input type="file" id="file" accept="image/*"></label>${outras.length?`<label>Usar capa de<select id="de" data-ids="1"><option value="">Selecionar</option>${outras.map(x=>`<option value="${x.id}">${esc(x.nome||'Vol. '+x.numero+' '+(x.variante||''))}</option>`).join('')}</select></label>`:''}<button data-a="semcapa">Remover capa</button></div></div>
+ ${G.map(([t,F])=>`<div class="box"><h2>${t}</h2><div class="f">${fields(F,v)}</div></div>`).join('')}</div>${barraSalvar}<div class="bar"><button data-a="dup">Adicionar cópia ou variante deste número</button></div><button class="d" data-a="limpar">Excluir dados do volume</button>`}
+function mudar(k,val){if(val===BASE[k])delete rasc[k];else rasc[k]=val}
+function porCapa(c){const v=db.vols.find(x=>x.id===vp);if(c===(v.capa||''))delete rasc.capa;else rasc.capa=c;render()}
+function imagem(f){if(!f)return;const im=new Image,r=new FileReader;r.onload=()=>im.src=r.result;im.onload=()=>{const c=document.createElement('canvas'),k=Math.min(1,480/im.width);c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);porCapa(c.toDataURL('image/jpeg',.78))};im.onerror=()=>say('Imagem inválida.');r.readAsDataURL(f)}
+function restaurar(){BASE={};document.querySelectorAll('#form [name]').forEach(el=>{BASE[el.name]=el.value;if(el.name in rasc){const x=rasc[el.name];if(el.tagName==='SELECT'&&![...el.options].some(o=>o.value===x))el.add(new Option(x,x));el.value=x}})}
+function salvarForm(){const v=db.vols.find(x=>x.id===vp);if(!v||!Object.keys(rasc).length)return true;let o={...v};for(const k in rasc)if(k!=='sit')o[k]=String(rasc[k]).trim();
+ const err=t=>{$('#err').textContent=t;if($('#dlg').open)$('#dlg').close();return false};
+ if('sit' in rasc){const s=rasc.sit;o.pausado=s==='Pausado'?'Sim':'Não';if(s==='Não iniciado')Object.assign(o,{lidas:'',inicio:'',fim:''});else if(s==='Concluído')o=concluir({...o,fim:o.fim});else{o.inicio||=hoje();o.fim='';if(num(o.paginas)&&num(o.lidas)>=num(o.paginas))o.lidas=''}}
+ if(!o.numero||o.extra!=='Sim'&&!isVar(o)&&vols(o.obra).some(x=>x.id!==o.id&&x.extra!=='Sim'&&!isVar(x)&&String(x.numero)===o.numero))return err('Informe um número que não se repita, ou marque como exemplar repetido.');
+ if(o.tenho==='Não'&&v.tenho!=='Não'){desmarcar(v);return false}
+ if(o.tenho==='Não'&&(o.aquisicao||o.recebimento))return err('Volume não adquirido não pode ter datas.');
+ if(o.tenho==='A caminho'&&o.recebimento)return err('Com data de recebimento o volume está em posse.');
+ if(num(o.paginas)&&num(o.lidas)>num(o.paginas))return err('Páginas lidas passam do total.');
+ if(o.inicio&&o.fim&&o.fim<o.inicio)return err('A conclusão é anterior ao início.');
+ for(const k in LISTAS)if(o[k])incluir(k,o[k]);delete o.slot;gravarVol(o);save();rasc={};return true}
+function trofeus(o){const all=vols(o.id),nums=f=>new Set(all.filter(f).map(v=>v.numero)).size,t=num(o.total),N=Math.max(t,nums(()=>1),1),T=all.filter(v=>v.tenho!=='Não'),A=nums(v=>v.tenho!=='Não'),R=nums(v=>v.fim),ids=new Set(all.map(v=>v.id)),L=(db.log||[]).filter(x=>x.tempo&&ids.has(x.vol)),H=L.reduce((s,x)=>s+x.tempo,0)/3600,q=x=>Math.ceil(N*x),um=b=>b?1:0;
+ const todos=(n)=>t?n:Math.min(n,N-1);
+ return[['a1','Primeiro volume','Adquira um volume',A,1,0],['a50','Meio caminho','Adquira metade da edição',A,q(.5),1],['a100','Estante fechada','Adquira todos os volumes',todos(A),N,2],['posse','Tudo em casa','Receba todos os volumes',todos(nums(v=>v.tenho==='Sim')),N,2],
+ ['ini','Era uma vez','Inicie a leitura da obra',um(all.some(v=>v.fim||v.inicio||num(v.lidas))),1,0],['l1','Primeiro capítulo','Leia o primeiro volume',um(all.some(v=>v.numero==='1'&&v.fim)),1,0],['l25','Pegando ritmo','Leia 25% da obra',R,q(.25),0],['l50','Ponto de virada','Leia 50% da obra',R,q(.5),1],['l75','Reta final','Leia 75% da obra',R,q(.75),1],['lad','Pilha zerada','Leia todos os volumes que você adquiriu',nums(v=>v.tenho!=='Não'&&v.fim),Math.max(A,1),1],['l100','Fim da jornada','Leia a obra inteira',todos(R),N,3],
+ ['s1','Hora marcada','Complete uma sessão de leitura',um(L.length),1,0],['tempo','Imersão','Acumule horas de sessão nesta obra',Math.floor(H),Math.max(1,Math.min(10,q(.25))),2],['nota','Crítico da série','Avalie volumes',T.filter(v=>v.nota).length,Math.min(3,N),1],['anot','Margem anotada','Escreva uma anotação',um(T.some(v=>v.notas)),1,0],
+ ['ficha','Ficha completa','Preencha autor, editora, formato, sinopse, gêneros, total e capa',['autor','editora','formato','sinopse','generos','total','capa'].filter(k=>o[k]).length,7,1],['dados','Catálogo detalhado','Capa e páginas em todos os volumes',todos(nums(v=>v.capa&&num(v.paginas))),N,2],['org','Arquivo impecável','Preço e datas em todos os volumes da edição',todos(nums(v=>v.pago&&v.aquisicao&&v.recebimento)),N,2]
+ ].map(([k,n,desc,x,m,rar])=>({id:o.id+':'+k,n,desc,a:Math.min(x,m),m,rar}))}
+function checar(){if(!ok)return;db.conq||={};const novas=[],plat=[];const marca=c=>{if(c.a>=c.m&&!db.conq[c.id]){db.conq[c.id]=hoje();novas.push(c.n)}};
+ medalhas().forEach(marca);db.obras.forEach(o=>{const l=trofeus(o);l.forEach(marca);if(!db.conq[o.id+':platina']&&l.every(c=>db.conq[c.id])){db.conq[o.id+':platina']=hoje();plat.push(o.nome)}});
+ if(!novas.length&&!plat.length)return;save();if(plat.length)festa('🏆 Platina conquistada: '+plat.join(', '),'plat');else festa(novas.length>1?novas.length+' conquistas desbloqueadas!':'Nova conquista: '+novas[0]);if(tab==='Conquistas')render()}
+const trofeu=(on,cor,g)=>`<svg viewBox="0 0 48 56" aria-hidden="true"><path d="M10 6h28v12c0 9-6 16-14 16S10 27 10 18zM4 10h6v8H8c-3 0-4-3-4-5zM38 10h6v3c0 2-1 5-4 5h-2zM21 33h6v10h-6zM13 44h22v8H13z" fill="${on?cor:'var(--line)'}"/>${g?'<path d="M24 10l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#fff"/>':''}</svg>`;
+function areaObras(){const q=db.conq||{},o=cqo&&obra(cqo),resumo=o=>{const l=trofeus(o);return{l,n:l.filter(c=>q[c.id]).length,p:q[o.id+':platina']}};
+ if(!o)return`<div class="grid">${db.obras.map(o=>{const{l,n,p}=resumo(o);return`<button class="it obra${p?' platinada':''}" data-a="cqo" data-id="${o.id}">${cover(o.capa,o.nome)}<div><b>${esc(o.nome)}</b><small>${n}/${l.length}, ${p?'Platinada':'Incompleta'}</small>${bar(n,l.length)}</div></button>`}).join('')||'<p>Cadastre uma obra para começar.</p>'}</div>`;
+ const{l,n,p}=resumo(o),card=c=>{const on=q[c.id],[rn,cor]=RAR[c.rar];return`<div class="box med${on?'':' trancada'}">${trofeu(on,cor)}<b>${c.n}</b><small>${rn}</small><small>${c.desc}</small>${bar(on?c.m:c.a,c.m)}<small>${on?'Desbloqueada em '+data(on):c.a+' de '+c.m}</small></div>`};
+ const gr=(t,x)=>x.length?`<h2>${t} (${x.length})</h2><div class="grid">${x.map(card).join('')}</div>`:'';
+ return`<div class="bar"><button data-a="cqo" data-id="">Todas as obras</button></div><div class="box hero"><div style="width:90px;flex:none">${cover(o.capa,o.nome)}</div><div style="flex:1"><h2>${esc(o.nome)}</h2><small>${n} de ${l.length} conquistas (${Math.round(n/l.length*100)}%)</small>${bar(n,l.length)}${o.total?'':'<small>Informe o total de volumes da obra para liberar as conquistas de obra completa.</small>'}</div></div>
+ <div class="box med platina${p?' on':''}">${trofeu(p,'#8fe3ff',1)}<b>Platina</b><small>${p?'Conquistada em '+data(p):'Desbloqueie todas as conquistas desta obra'}</small></div>${gr('Desbloqueadas',l.filter(c=>q[c.id]))}${gr('Bloqueadas',l.filter(c=>!q[c.id]))}`}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a],[data-t]');if(!el||!Object.keys(rasc).length||!(el.dataset.t||['vp','sair','lerp','back','open','dup'].includes(el.dataset.a)))return;e.preventDefault();e.stopImmediatePropagation();pend=el;
+ open_('<h2>Há alterações não salvas</h2><p>O que deseja fazer com elas?</p><div class="bar"><button class="p" data-a="gs">Salvar e continuar</button><button class="d" data-a="gd">Descartar alterações</button><button data-a="fechar">Cancelar</button></div>')},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a],[data-t]');if(!b)return;if(b.dataset.t){cqo=null;return render()}const a=b.dataset.a,i=b.dataset.id;
+ if(a==='gs'&&salvarForm()){$('#dlg').close();pend.click()}
+ if(a==='gd'){rasc={};$('#dlg').close();pend.click()}
+ if(a==='salvar'&&salvarForm()){render();say('Alterações salvas.')}
+ if(a==='desfazer'){rasc={};render()}
+ if(a==='semcapa')porCapa('');
+ if(a==='dup'){const v=db.vols.find(x=>x.id===vp),n=gravarVol({obra:v.obra,numero:v.numero,paginas:v.paginas,variante:'Padrão',extra:'Sim',tenho:'Sim'});save();vp=n.id;render();say('Novo exemplar criado. Ajuste a capa e os dados.')}
+ if(a==='limpar')desmarcar(db.vols.find(x=>x.id===vp));
+ if(a==='reler'){const v=db.vols.find(x=>x.id===vp);if(!v.fim)return $('#err').textContent='Conclua a leitura antes de reler.';gravarVol({...v,hist:[...(v.hist||[]),v.fim],fim:'',inicio:hoje(),lidas:'',pausado:'Não'});save();rasc={};render()}
+ if(a==='trof'){tab='Conquistas';cqa='obr';cqo=i;cur=null;vp=null;render();window.scrollTo?.(0,0)}
+ if(a==='cq'){cqa=i;cqo=null;render()}if(a==='cqo'){cqo=i||null;render()}});
+document.addEventListener('input',e=>{const t=e.target;if(!t.name||!t.closest?.('#form'))return;if(t.value==='__novo')return;mudar(t.name,t.value)});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='file')imagem(t.files[0]);if(t.id==='de'&&t.value)porCapa((db.obras.find(x=>x.id===t.value)||db.vols.find(x=>x.id===t.value)).capa);
+ if(vp&&(t.name==='aquisicao'||t.name==='recebimento')){const g=n=>$(`#form [name=${n}]`),s=g('tenho');s.value=g('recebimento').value?'Sim':g('aquisicao').value?'A caminho':'Não';mudar('tenho',s.value)}});
+document.addEventListener('dragover',e=>{if(e.target.closest?.('#drop'))e.preventDefault()});
+document.addEventListener('drop',e=>{if(e.target.closest?.('#drop')){e.preventDefault();imagem(e.dataTransfer.files[0])}});
+window.addEventListener?.('beforeunload',e=>{if(Object.keys(rasc).length){e.preventDefault();e.returnValue=''}});
+function apagar(v,excluir){db.log=(db.log||[]).filter(x=>x.vol!==v.id);if(sessao?.vol===v.id){sessao=null;grava('mangalog-sessao',null)}
+ rasc={};const i=db.vols.findIndex(x=>x.id===v.id);if(excluir||isVar(v)||db.vols.some(x=>x.id!==v.id&&x.obra===v.obra&&x.numero===v.numero&&!isVar(x)))db.vols.splice(i,1);else db.vols[i]={id:v.id,obra:v.obra,numero:v.numero,tenho:'Não',slot:1,criado:v.criado};
+ const c=db.vols.filter(x=>x.obra===v.obra&&x.numero===v.numero&&x.tenho!=='Não');if(c.length&&c.every(x=>x.extra==='Sim'))c[0].extra='Não'}
+function desmarcar(v){open_(`<h2>Desmarcar ${esc(nome(v))}?</h2><p>Todos os registros individuais deste volume serão apagados de forma definitiva: aquisição, recebimento, preços e origem, capa individual, título, páginas, anotações e todo o histórico de leitura.${isVar(v)||iguais(v).some(x=>x.id!==v.id&&!isVar(x))?' Por ser variante ou repetido, o exemplar será removido.':''}</p><div class="bar"><button data-a="fechar">Manter adquirido</button><button class="d" data-a="apagar" data-id="${v.id}">Sim, apagar os dados</button></div>`)}
+function pagina(v){if(tab!=='Leitura'||v.tenho==='Não')return ficha(v);const o=obra(v.obra),seq=vols(v.obra).filter(x=>x.tenho!=='Não').sort(ordNum),i=seq.findIndex(x=>x.id===v.id),meu=sessao?.vol===v.id;
+  const relogio=v.tenho==='Não'?'<p>Adquira o volume para registrar leitura.</p>':`<div class="box"><h2>Sessão de leitura</h2>${meu?`<div class="n" id="rel">${sessao.livre?'Tempo livre em andamento':dur(seg())}</div><div class="bar"><button data-a="pausa">${sessao.desde?'Pausar':'Continuar'}</button><label>Parei na página<input id="parou" type="number" min="0" value="${num(v.lidas)}"></label><button class="p" data-a="encerrar">Encerrar e salvar</button></div>`:sessao?'<p>Há outra sessão ativa. Encerre-a para iniciar uma nova.</p>':'<div class="bar"><button class="p" data-a="play" data-id="">Cronômetro</button><button data-a="play" data-id="livre">Tempo livre</button></div>'}<small>Tempo acumulado neste volume: ${dur(tempoDe(v.id))}</small></div>`;
+ return`<div class="bar"><button data-a="sair">Voltar</button>${setas(seq,v)}</div>
+ <div class="bar" style="align-items:start"><div style="width:150px">${selo({...v,capa:v.capa||o.capa})}</div><div style="flex:1;min-width:200px"><h2>${titulo(v)}</h2>${v.tenho!=='Não'?`<small>${st(v)}, ${pct(v)}%</small>${bar(pct(v),100)}<div class="bar">${controles(v)}</div>`:''}</div></div>${relogio}
+ <div class="box" id="form"><h2>Dados de leitura</h2><div class="f">${fields(FLER,{...v,sit:antesDe(v)})}</div>${(v.hist||[]).map(d=>`<small>Leitura anterior concluída em ${data(d)}</small>`).join('')}</div>${barraSalvar}<button data-a="reler">Reler</button>
+ <details class="box" open><summary>Histórico de progresso</summary>${logHtml((db.log||[]).filter(x=>x.vol===v.id))}</details>`}
